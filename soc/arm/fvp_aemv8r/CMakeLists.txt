@@ -1,5 +1,6 @@
 # Copyright (c) 2021 Arm Limited (or its affiliates). All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
+
 if(CONFIG_SOC_FVP_AEMV8R_AARCH64)
   zephyr_library_sources(aarch64/soc.c)
   zephyr_library_sources_ifdef(CONFIG_ARM_MPU aarch64/arm_mpu_regions.c)

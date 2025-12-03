@@ -270,6 +270,28 @@ SECTIONS
     __data_region_end = .;
     __data_region_load_start = LOADADDR(_DATA_SECTION_NAME);
 
+    /*
+     * Since SMP feature modifies the boot parameters at early stage,
+     * effects the CRC calculation at runtime.
+     * Dedicate a section for boot params so we can exclude this
+     * section for crc calculation.
+     */
+    SECTION_PROLOGUE(.boot_params,,)
+    {
+        __bootparams_start = .;
+        *(.boot_params)
+        __bootparams_end = .;
+    } GROUP_DATA_LINK_IN(RAMABLE_REGION, ROMABLE_REGION)
+
+#ifdef CONFIG_ENABLE_IMAGE_INTEGRITY_CHECK
+    SECTION_PROLOGUE(.image_crc,,)
+    {
+        __imageCRC_start = .;
+        *(.image_crc)
+        __imageCRC_end = .;
+    } GROUP_DATA_LINK_IN(RAMABLE_REGION, ROMABLE_REGION)
+#endif
+
     SECTION_DATA_PROLOGUE(_BSS_SECTION_NAME,(NOLOAD), BSS_ALIGN)
     {
         . = ALIGN(8);

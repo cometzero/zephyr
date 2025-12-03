@@ -6,6 +6,9 @@ if SOC_SERIES_FVP_AEMV8R
 config SYS_CLOCK_HW_CYCLES_PER_SEC
 	default 100000000
 
+config ENABLE_IMAGE_INTEGRITY_CHECK
+	bool "Run image integrity check at early boot"
+
 config NUM_IRQS
 	default 128
 
