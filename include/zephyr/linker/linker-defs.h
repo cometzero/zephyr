@@ -153,6 +153,9 @@ extern char __rom_region_start[];
 extern char __rom_region_end[];
 extern char __rom_region_size[];
 
+/* Includes bootparam data */
+extern char __bootparams_start[];
+
 /* Includes all ROMable data, i.e. the size of the output image file. */
 extern char _flash_used[];
 

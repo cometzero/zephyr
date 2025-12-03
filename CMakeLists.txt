@@ -2285,6 +2285,18 @@ add_custom_command(
   COMMAND_EXPAND_LISTS
   )
 
+if(CONFIG_ENABLE_IMAGE_INTEGRITY_CHECK)
+# Add post_build_commands to append image crc to the final .bin file.
+add_custom_command(
+  TARGET ${logical_target_for_zephyr_elf}
+  POST_BUILD
+  COMMAND ${PYTHON_EXECUTABLE}
+          ${CMAKE_CURRENT_SOURCE_DIR}/scripts/image_crc_patcher.py
+          "${PROJECT_BINARY_DIR}/${KERNEL_BIN_NAME}"
+  COMMENT "Running CRC calculater script"
+  )
+endif()
+
 # To populate with hex files to merge, do the following:
 #  set_property(GLOBAL APPEND PROPERTY HEX_FILES_TO_MERGE ${my_local_list})
 # Note that the zephyr.hex file will not be included automatically.
