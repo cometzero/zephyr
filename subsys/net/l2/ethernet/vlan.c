@@ -127,6 +127,10 @@ static struct vlan_context *get_vlan_ctx(struct net_if *main_iface,
 	sys_slist_t *interfaces;
 	struct vlan_context *ctx;
 
+	if(main_iface == NULL) {
+		return NULL;
+	}
+
 	interfaces = &main_iface->config.virtual_interfaces;
 
 	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(interfaces, vctx, tmp, node) {
