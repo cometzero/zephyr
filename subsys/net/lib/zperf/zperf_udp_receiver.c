@@ -136,6 +136,7 @@ static void udp_received(int sock, const struct sockaddr *addr, uint8_t *data,
 						     &session->stat) < 0) {
 				NET_ERR("Failed to send the packet");
 			}
+			break;
 		} else {
 			zperf_reset_session_stats(session);
 			session->state = STATE_ONGOING;
@@ -147,7 +148,7 @@ static void udp_received(int sock, const struct sockaddr *addr, uint8_t *data,
 					       udp_user_data);
 			}
 		}
-		break;
+		__fallthrough;
 	case STATE_ONGOING:
 		if (id < 0) { /* Negative id means session end. */
 			struct zperf_results results = { 0 };
