@@ -762,7 +762,7 @@ static int mbox_mhuv3_dbe_channels_init(const struct device *dev, uint32_t *base
 		 "The number of allocated channels is less than required by the MHUv3 extension");
 
 	ext->base_ch_idx = *base_ch_idx;
-	chan = &data->channels[*base_ch_idx];
+	chan = data->channels[*base_ch_idx];
 
 	for (uint32_t i = 0; i < ext->num_chans; i++) {
 		for (uint32_t k = 0; k < MHUV3_FLAG_BITS; k++) {
@@ -1166,9 +1166,9 @@ static void mbox_mhuv3_mbx_comb_interrupt(const struct device *dev)
 		}
 
 		if (chan->ops->read_data) {
-			void *data = chan->ops->read_data(dev, chan);
+			void *read_data = chan->ops->read_data(dev, chan);
 
-			if (!data) {
+			if (!read_data) {
 				LOG_ERR("Failed to read in-band data.");
 				goto rx_ack;
 			}
@@ -1544,9 +1544,9 @@ static void mbox_mhuv3_cmb_irq_config_##n(const struct device *dev)	\
 }									\
 									\
 static const struct mbox_mhuv3_config mhuv3_cfg_##n = {			\
-	(struct ctrl_page *)DT_INST_REG_ADDR(n),			\
-	DT_INST_REG_ADDR(n),						\
-	mbox_mhuv3_cmb_irq_config_##n,					\
+	.ctrl = (struct ctrl_page *)DT_INST_REG_ADDR(n),		\
+	.pbx = (struct mhuv3_pbx_frame_reg *)DT_INST_REG_ADDR(n),	\
+	.cmb_irq_config = mbox_mhuv3_cmb_irq_config_##n,		\
 };									\
 									\
 struct mbox_mhuv3_data mhuv3_data_##n;					\
