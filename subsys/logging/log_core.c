@@ -250,6 +250,21 @@ static log_timestamp_t default_rt_get_timestamp(void)
 
 void log_core_init(void)
 {
+	/* Backend users (for example the shell thread) may run before the
+	 * processing thread calls z_log_init(). Assign their filter slots
+	 * synchronously so that no backend writes the aggregate slot (zero).
+	 */
+	if (!IS_ENABLED(CONFIG_LOG_FRONTEND_ONLY)) {
+		__ASSERT_NO_MSG(log_backend_count_get() < LOG_FILTERS_MAX_BACKENDS);
+
+		STRUCT_SECTION_FOREACH(log_backend, backend) {
+			uint32_t id = LOG_FILTER_FIRST_BACKEND_SLOT_IDX;
+
+			id += backend - log_backend_get(0);
+			log_backend_id_set(backend, id);
+		}
+	}
+
 	panic_mode = false;
 	dropped_cnt = 0;
 	buffered_cnt = 0;
@@ -318,8 +333,6 @@ static uint32_t z_log_init(bool blocking, bool can_sleep)
 		return 0;
 	}
 
-	__ASSERT_NO_MSG(log_backend_count_get() < LOG_FILTERS_MAX_BACKENDS);
-
 	if (atomic_inc(&initialized) != 0) {
 		return 0;
 	}
@@ -331,12 +344,6 @@ static uint32_t z_log_init(bool blocking, bool can_sleep)
 	int backend_index = 0;
 
 	STRUCT_SECTION_FOREACH(log_backend, backend) {
-		uint32_t id;
-		/* As first slot in filtering mask is reserved, backend ID has offset.*/
-		id = LOG_FILTER_FIRST_BACKEND_SLOT_IDX;
-		id += backend - log_backend_get(0);
-		log_backend_id_set(backend, id);
-
 		/* Activate autostart backends */
 		if (backend->autostart) {
 			log_backend_init(backend);
