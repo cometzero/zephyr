@@ -151,6 +151,11 @@ resetwait:
 	 */
 	get_cpu_logic_id	x1, x2, x3, x4	//x1: MPID, x2: logic id
 
+#ifdef CONFIG_BOARD_FVP_RD_ASPEN_SAFETY_ISLAND_C1
+	/* SCMI channels use the CPU order in the SI cluster devicetree. */
+	cbnz	x2, secondary_core
+#endif
+
 	add	x4, x0, #BOOT_PARAM_VOTING_OFFSET
 
 	/* signal our desire to vote */
