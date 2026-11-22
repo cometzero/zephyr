@@ -278,6 +278,20 @@ SECTIONS
     __data_region_end = .;
     __data_region_load_start = LOADADDR(_DATA_SECTION_NAME);
 
+#ifdef CONFIG_ASPEN_IMAGE_CRC
+    /* Secondary CPUs update the boot parameters before C initialization. */
+    SECTION_PROLOGUE(.aspen_boot_params,,)
+    {
+        __aspen_crc_end = .;
+        KEEP(*(.aspen_boot_params))
+    } GROUP_DATA_LINK_IN(RAMABLE_REGION, ROMABLE_REGION)
+
+    SECTION_PROLOGUE(.aspen_image_crc,,)
+    {
+        KEEP(*(.aspen_image_crc))
+    } GROUP_DATA_LINK_IN(RAMABLE_REGION, ROMABLE_REGION)
+#endif
+
     SECTION_DATA_PROLOGUE(_BSS_SECTION_NAME,(NOLOAD), BSS_ALIGN)
     {
         . = ALIGN(8);
