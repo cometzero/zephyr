@@ -60,6 +60,7 @@ struct veth_rpmsg_mbox {
 
 struct veth_rpmsg_ctx {
 	struct k_work notify_work;
+	atomic_t pending_events;
 
 	struct net_if *iface;
 	uint8_t mac[MAC_LENGTH];
@@ -110,7 +111,8 @@ enum rproc_state {
 
 static struct veth_rpmsg_ctx veth_rpmsg_context;
 
-bool rpmsg_ready;
+atomic_t rpmsg_ready;
+static K_MUTEX_DEFINE(veth_rpmsg_lock);
 
 static int mailbox_notify(void *priv, uint32_t vqid)
 {
@@ -295,8 +297,8 @@ static int rpmsg_recv_callback(struct rpmsg_endpoint *ept, void *data,
 		return -1;
 	}
 
-	if (!rpmsg_ready) {
-		rpmsg_ready = true;
+	if (!atomic_get(&rpmsg_ready)) {
+		atomic_set(&rpmsg_ready, 1);
 		return 0;
 	}
 
@@ -427,55 +429,73 @@ failed:
 	return -1;
 }
 
+void load_rsc_table(struct fw_resource_table *rsc_tab_addr, int rsc_tab_size);
+
+static void process_mbox_events(struct veth_rpmsg_ctx *ctx, atomic_val_t events)
+{
+	int ret;
+
+	if (events & (BIT(RPMSG_DETACH_CH_ID) | BIT(RPMSG_ATTACH_CH_ID))) {
+		if (ctx->rpmsg_state == RPMSG_ATTACH) {
+			atomic_clear(&rpmsg_ready);
+			ctx->rpmsg_state = RPMSG_DETACH;
+			veth_rpmsg_destroy_vdev(ctx);
+			LOG_INF("RPMSG Endpoint: DETACHED\n");
+		}
+		if (events & BIT(RPMSG_ATTACH_CH_ID)) {
+			/* Publish fresh resources before the new AP reads the table. */
+			load_rsc_table((struct fw_resource_table *)ctx->cfg->rsc_table_addr,
+				       ctx->cfg->rsc_table_size);
+			mbox_send_dt(&ctx->mbox[RPMSG_ACK_MBX_ID].spec, NULL);
+		}
+		return;
+	}
+
+	if (ctx->rpmsg_state == RPMSG_ATTACH) {
+		ret = rproc_virtio_notified(ctx->rvdev.vdev, VRING1_ID);
+		if (ret) {
+			LOG_ERR("Failed to notify rproc virtio: %d\n", ret);
+		}
+	} else {
+		ret = veth_rpmsg_setup_vdev(ctx);
+		if (ret) {
+			LOG_ERR("Failed to create rpmsg virtio device.\n");
+		} else {
+			ctx->rpmsg_state = RPMSG_ATTACH;
+			LOG_INF("RPMSG Endpoint: ATTACHED\n");
+		}
+	}
+}
+
 static void
 platform_mbox_callback(const struct device *dev, uint32_t id,
 		       void *context, struct mbox_msg *msg)
 {
-	int ret;
 	struct veth_rpmsg_ctx *ctx = context;
 
-	switch (ctx->rpmsg_state) {
-	case RPMSG_ATTACH:
-		if (id == RPMSG_DETACH_CH_ID || id == RPMSG_ATTACH_CH_ID) {
-			veth_rpmsg_destroy_vdev(ctx);
-			ctx->rpmsg_state = RPMSG_DETACH;
-			rpmsg_ready = false;
-			if (id == RPMSG_ATTACH_CH_ID)
-				mbox_send_dt(&ctx->mbox[RPMSG_ACK_MBX_ID].spec,
-					     NULL);
-			LOG_INF("RPMSG Endpoint: DETACHED\n");
-		} else {
-			(void)k_work_submit(&ctx->notify_work);
-		}
-		break;
-	case RPMSG_DETACH:
-		if (id == RPMSG_ATTACH_CH_ID) {
-			mbox_send_dt(&ctx->mbox[RPMSG_ACK_MBX_ID].spec, NULL);
-		} else {
-			ret = veth_rpmsg_setup_vdev(ctx);
-			if (ret) {
-				LOG_ERR("Failed to create rpmsg virtio device.\n");
-			} else {
-				ctx->rpmsg_state = RPMSG_ATTACH;
-				LOG_INF("RPMSG Endpoint: ATTACHED\n");
-			}
-		}
-		break;
-	default:
-		LOG_INF("RPMSG Endpoint: UNKNOWN\n");
-		return;
-	}
+	atomic_set_bit(&ctx->pending_events, id);
+	(void)k_work_submit(&ctx->notify_work);
 }
 
 static void notify_handler(struct k_work *work)
 {
 	struct veth_rpmsg_ctx *ctx = CONTAINER_OF(work, struct veth_rpmsg_ctx, notify_work);
-	int ret;
+	atomic_val_t events = atomic_clear(&ctx->pending_events);
+	bool lifecycle;
 
-	ret = rproc_virtio_notified(ctx->rvdev.vdev, VRING1_ID);
-	if (ret)
-		LOG_ERR("Failed to notify rproc virtio: %d\n", ret);
-
+	if (!events) {
+		return;
+	}
+	lifecycle = ctx->rpmsg_state != RPMSG_ATTACH ||
+		    (events & (BIT(RPMSG_DETACH_CH_ID) | BIT(RPMSG_ATTACH_CH_ID)));
+	/* RX stays on this worker; only lifecycle changes exclude transmit. */
+	if (lifecycle) {
+		k_mutex_lock(&veth_rpmsg_lock, K_FOREVER);
+	}
+	process_mbox_events(ctx, events);
+	if (lifecycle) {
+		k_mutex_unlock(&veth_rpmsg_lock);
+	}
 }
 
 void load_rsc_table(struct fw_resource_table *rsc_tab_addr, int rsc_tab_size)
@@ -703,12 +723,16 @@ int veth_rpmsg_send(const struct device *dev, struct net_pkt *pkt)
 	struct gptp_hdr *gptp_hdr = NULL;
 	int ret;
 
-	if (!rpmsg_ready)
-		return -EIO;
+	k_mutex_lock(&veth_rpmsg_lock, K_FOREVER);
+	if (!atomic_get(&rpmsg_ready)) {
+		ret = -EIO;
+		goto out;
+	}
 
 	if (net_pkt_read(pkt, frame_buf, packet_length)) {
 		LOG_ERR("Packet read failed.\n");
-		return -EIO;
+		ret = -EIO;
+		goto out;
 	}
 
 #if defined(CONFIG_NET_GPTP)
@@ -720,13 +744,14 @@ int veth_rpmsg_send(const struct device *dev, struct net_pkt *pkt)
 	if (ret == -ENOMEM) {
 		if (gptp_hdr) {
 			LOG_WRN("No TX buffer available.\n");
-			return ret;
+			goto out;
 		}
 		ret = rpmsg_send(&ctx->sc_ept, frame_buf, packet_length);
 	}
 	if (ret < 0) {
 		LOG_ERR("Rpmsg endpoint not ready or sending failed.\n");
-		return -EIO;
+		ret = -EIO;
+		goto out;
 	}
 
 #if defined(CONFIG_NET_GPTP)
@@ -735,7 +760,10 @@ int veth_rpmsg_send(const struct device *dev, struct net_pkt *pkt)
 	}
 #endif /* CONFIG_NET_GPTP */
 
-	return 0;
+	ret = 0;
+out:
+	k_mutex_unlock(&veth_rpmsg_lock);
+	return ret;
 }
 
 static int veth_rpmsg_start(const struct device *dev)
