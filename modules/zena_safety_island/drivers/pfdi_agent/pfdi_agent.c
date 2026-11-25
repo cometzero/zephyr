@@ -114,6 +114,9 @@ static int pfdi_agent_wait_for_response(volatile struct scmi_shmem *shmem,
 		k_busy_wait(10U);
 	}
 
+	/* Order response reads after the completer publishes channel FREE. */
+	barrier_dmem_fence_full();
+
 	return 0;
 }
 
@@ -264,6 +267,9 @@ static int pfdi_agent_protocol_version(const struct device *dev, uint32_t core)
 
 	LOG_DBG("Sending PROTOCOL_VERSION: core=%u chan_id=%u prot_id=0x%02x",
 			core, chan_id, SCMI_PROTOCOL_ID_PFDI);
+
+	/* Publish the request before notifying the completer. */
+	barrier_dmem_fence_full();
 
 	/* Signal SCMI PROTOCOL_VERSION command arrival */
 	ret = mbox_send(config->mbox[core].dev, chan_id, &msg);
