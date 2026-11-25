@@ -235,19 +235,39 @@ static void pfdi_worker(void *cpu_arg, void *unused2, void *unused3)
 	LOG_DBG("worker%d started period=%dms\n", cpu_index, (int)PERIOD_MS);
 #endif
 
+	const int64_t period_ticks = k_ms_to_ticks_ceil64(PERIOD_MS);
+	int64_t next_due = -1;
+
 	for (;;) {
 		const bool periodic = (atomic_get(&cpu_states[cpu_index].periodic_enabled) != 0);
-		const k_timeout_t to = periodic ? K_MSEC(PERIOD_MS) : K_FOREVER;
+		k_timeout_t to = K_FOREVER;
+
+		if (periodic) {
+			const int64_t now = k_uptime_ticks();
+
+			if (next_due < 0) {
+				next_due = now + period_ticks;
+			}
+			/* Queued CLI work must not indefinitely postpone the heartbeat. */
+			if (now >= next_due) {
+				pfdi_run_stats_t stats = {0};
+				pfdi_run_params_t params = {.blk_id = -1, .start = -1, .end = -1};
+				(void)pfdi_run(NULL, &params, &stats);
+
+				/* Preserve the cadence, skipping missed slots without a burst. */
+				const int64_t done = k_uptime_ticks();
+
+				next_due = done + period_ticks - (done - next_due) % period_ticks;
+			}
+			to = K_TIMEOUT_ABS_TICKS(next_due);
+		} else {
+			next_due = -1;
+		}
 
 		struct pfdi_work_item item;
 		const int rc = k_msgq_get(&worker_msgq[cpu_index], &item, to);
 
 		if (rc != 0) {
-			if (periodic) {
-				pfdi_run_stats_t stats = {0};
-				pfdi_run_params_t params = {.blk_id = -1, .start = -1, .end = -1};
-				(void)pfdi_run(NULL, &params, &stats);
-			}
 			continue;
 		}
 
