@@ -107,7 +107,7 @@ static int pfdi_agent_wait_for_response(volatile struct scmi_shmem *shmem,
 		return -EINVAL;
 	}
 
-	while (shmem->t_hdr.channel_status != SCMI_CHAN_STATUS_FREE) {
+	while (!(shmem->t_hdr.channel_status & SCMI_CHAN_STATUS_FREE)) {
 		if ((k_uptime_get_32() - start) > timeout_ms) {
 			return -ETIMEDOUT;
 		}
@@ -117,7 +117,7 @@ static int pfdi_agent_wait_for_response(volatile struct scmi_shmem *shmem,
 	/* Order response reads after the completer publishes channel FREE. */
 	barrier_dmem_fence_full();
 
-	return 0;
+	return (shmem->t_hdr.channel_status & SCMI_CHAN_STATUS_ERROR) ? -EIO : 0;
 }
 
 /**
@@ -153,7 +153,7 @@ static int pfdi_agent_verify_response(volatile struct scmi_shmem *shmem,
 	}
 
 	/* Verify Transport Header */
-	if (shmem->t_hdr.channel_status != SCMI_CHAN_STATUS_FREE) {
+	if (!(shmem->t_hdr.channel_status & SCMI_CHAN_STATUS_FREE)) {
 		LOG_ERR("PFDI response channel busy (status=%u)",
 				shmem->t_hdr.channel_status);
 		return -EBUSY;
@@ -251,7 +251,7 @@ static int pfdi_agent_protocol_version(const struct device *dev, uint32_t core)
 		return -EIO;
 	}
 
-	if (shmem->t_hdr.channel_status != SCMI_CHAN_STATUS_FREE) {
+	if (!(shmem->t_hdr.channel_status & SCMI_CHAN_STATUS_FREE)) {
 		LOG_ERR("Channel not free (core=%u, status=%u)",
 				core, shmem->t_hdr.channel_status);
 		return -EBUSY;
@@ -280,7 +280,7 @@ static int pfdi_agent_protocol_version(const struct device *dev, uint32_t core)
 
 	ret = pfdi_agent_wait_for_response(shmem, PFDI_AGENT_RESP_TIMEOUT_MS);
 	if (ret < 0) {
-		LOG_ERR("PROTOCOL_VERSION timed out (core=%u)", core);
+		LOG_ERR("PROTOCOL_VERSION transport failed (core=%u, ret=%d)", core, ret);
 		return ret;
 	}
 
@@ -376,7 +376,7 @@ static int pfdi_agent_send_status(const struct device *dev, uint32_t core,
 	}
 
 	/* Check if channel is free (status=1) before writing */
-	if (shmem->t_hdr.channel_status != SCMI_CHAN_STATUS_FREE) {
+	if (!(shmem->t_hdr.channel_status & SCMI_CHAN_STATUS_FREE)) {
 		LOG_ERR("Channel not free (core=%u, status=%u)",
 				core, shmem->t_hdr.channel_status);
 		if (use_mutex) {
@@ -417,7 +417,7 @@ static int pfdi_agent_send_status(const struct device *dev, uint32_t core,
 	/* Wait for valid response */
 	ret = pfdi_agent_wait_for_response(shmem, PFDI_AGENT_RESP_TIMEOUT_MS);
 	if (ret < 0) {
-		LOG_ERR("PFDI status timed out (core=%u)", core);
+		LOG_ERR("PFDI status transport failed (core=%u, ret=%d)", core, ret);
 		if (use_mutex) {
 			k_mutex_unlock(&data->channel_lock[core]);
 		}

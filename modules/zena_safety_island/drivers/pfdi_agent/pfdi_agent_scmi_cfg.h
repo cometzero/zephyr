@@ -53,6 +53,7 @@
 
 /* Channel is free and ready for new commands */
 #define SCMI_CHAN_STATUS_FREE			1U
+#define SCMI_CHAN_STATUS_ERROR			2U
 
 /* Channel is busy processing a command */
 #define SCMI_CHAN_STATUS_BUSY			0U
