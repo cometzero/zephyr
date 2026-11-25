@@ -296,8 +296,9 @@ else()
   )
 endif()
 
-cmake_path(IS_PREFIX ZEPHYR_BASE "${BOARD_DIR}" NORMALIZE in_zephyr_tree)
-if(NOT in_zephyr_tree)
+set(zephyr_boards_dir "${ZEPHYR_BASE}/boards")
+cmake_path(IS_PREFIX zephyr_boards_dir "${BOARD_DIR}" NORMALIZE in_zephyr_boards)
+if(NOT in_zephyr_boards)
   set(USING_OUT_OF_TREE_BOARD 1)
 endif()
 
