@@ -15,41 +15,13 @@
 
 LOG_MODULE_REGISTER(si_net_init);
 
-static int clear_ipv4_addr(struct net_if *iface)
+static void remove_ipv4_addr(struct net_if *iface, struct net_if_addr *addr, void *user_data)
 {
-	struct net_if_ipv4 *ipv4 = NULL;
-	struct in_addr *existing_ip;
-	int ret;
+	int *ret = user_data;
 
-	if (!net_if_flag_is_set(iface, NET_IF_IPV4)) {
-		return 0;
+	if (!net_if_ipv4_addr_rm(iface, &addr->address.in_addr)) {
+		*ret = -EADDRNOTAVAIL;
 	}
-
-	ret = net_if_config_ipv4_get(iface, &ipv4);
-	if (ret < 0) {
-		return ret;
-	}
-
-	if (ipv4 == NULL) {
-		net_if_config_ipv4_put(iface);
-		return -EIO;
-	}
-
-	ARRAY_FOR_EACH(ipv4->unicast, i) {
-		if (ipv4->unicast[i].ipv4.is_used) {
-			existing_ip = &ipv4->unicast[i].ipv4.address.in_addr;
-
-			if (!net_if_ipv4_addr_rm(iface, existing_ip)) {
-				ret = -EADDRNOTAVAIL;
-			}
-		}
-	}
-
-	if (net_if_config_ipv4_put(iface) < 0 && ret == 0) {
-		ret = -EIO;
-	}
-
-	return ret;
 }
 
 static int set_ipv4_addr(struct net_if *iface)
@@ -100,7 +72,8 @@ static int si_net_init(void)
 	clear_iface = net_if_get_by_index(CONFIG_SI_NET_INIT_CLEAR_IFACE_INDEX);
 
 	if (clear_iface != NULL) {
-		ret = clear_ipv4_addr(clear_iface);
+		ret = 0;
+		net_if_ipv4_addr_foreach(clear_iface, remove_ipv4_addr, &ret);
 		if (ret < 0) {
 			LOG_ERR("Failed to clear IPv4 on iface %d (%d)",
 				CONFIG_SI_NET_INIT_CLEAR_IFACE_INDEX, ret);
@@ -136,7 +109,7 @@ static int si_net_init(void)
 	net_if_set_default(cfg_iface);
 
 	ret = net_if_up(cfg_iface);
-	if (ret < 0) {
+	if (ret < 0 && ret != -EALREADY) {
 		LOG_ERR("Failed to bring iface up (%d)", ret);
 		return ret;
 	}

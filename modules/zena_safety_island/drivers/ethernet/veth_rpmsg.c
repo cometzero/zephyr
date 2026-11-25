@@ -500,7 +500,7 @@ static void notify_handler(struct k_work *work)
 
 void load_rsc_table(struct fw_resource_table *rsc_tab_addr, int rsc_tab_size)
 {
-	struct fw_resource_table *src_rsc_tab_addr;
+	void *src_rsc_tab_addr;
 	int src_rsc_tab_size;
 
 	rsc_table_get(&src_rsc_tab_addr, &src_rsc_tab_size);
@@ -675,7 +675,7 @@ static void veth_rpmsg_iface_init(struct net_if *iface)
 
 }
 
-static enum ethernet_hw_caps veth_rpmsg_caps(const struct device *dev)
+static enum ethernet_hw_caps veth_rpmsg_caps(const struct device *dev, struct net_if *iface)
 {
 	return (0
 #if defined(CONFIG_NET_VLAN)
@@ -690,7 +690,7 @@ static enum ethernet_hw_caps veth_rpmsg_caps(const struct device *dev)
 	);
 }
 
-static int veth_rpmsg_set_config(const struct device *dev,
+static int veth_rpmsg_set_config(const struct device *dev, struct net_if *iface,
 				 enum ethernet_config_type type,
 				 const struct ethernet_config *config)
 {
@@ -766,7 +766,7 @@ out:
 	return ret;
 }
 
-static int veth_rpmsg_start(const struct device *dev)
+static int veth_rpmsg_start(const struct device *dev, struct net_if *iface)
 {
 	struct veth_rpmsg_ctx *ctx = dev->data;
 	const struct veth_rpmsg_conf *cfg = dev->config;
@@ -779,7 +779,7 @@ static int veth_rpmsg_start(const struct device *dev)
 }
 
 #if defined(CONFIG_NET_GPTP)
-static const struct device *veth_get_ptp_clock(const struct device *dev)
+static const struct device *veth_get_ptp_clock(const struct device *dev, struct net_if *iface)
 {
 	struct veth_rpmsg_ctx *ctx = dev->data;
 
@@ -787,7 +787,7 @@ static const struct device *veth_get_ptp_clock(const struct device *dev)
 }
 #endif /* CONFIG_NET_GPTP */
 
-static const struct ethernet_api veth_rpmsg_api = {
+static DEVICE_API(ethernet, veth_rpmsg_api) = {
 	.iface_api.init     = veth_rpmsg_iface_init,
 	.start              = veth_rpmsg_start,
 	.get_capabilities   = veth_rpmsg_caps,
