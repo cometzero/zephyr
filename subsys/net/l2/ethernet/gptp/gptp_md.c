@@ -654,6 +654,12 @@ static void gptp_md_pdelay_req_state_machine(int port)
 			state->rcvd_pdelay_follow_up_ptr = NULL;
 		}
 
+		/* A late packet can arrive between WAIT_ITV_TIMER and SEND_REQ.
+		 * Discard its count along with the previous exchange's buffers.
+		 */
+		state->rcvd_pdelay_resp = 0U;
+		state->rcvd_pdelay_follow_up = 0U;
+
 		gptp_send_pdelay_req(port);
 
 		k_timer_stop(&state->pdelay_timer);
